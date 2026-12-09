@@ -134,3 +134,7 @@ docker exec -i supabase_db_ghar-malta psql -U postgres -d postgres < supabase/te
 ## GitHub and Vercel
 
 The source is on [GitHub](https://github.com/Prophetxvi1000/Chatgpt-Property-website) on the `main` branch. For Vercel, import the repository with the **Next.js** preset and use Node.js 22.x or newer. In the project’s **Environment Variables**, add `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` for the deployment environments you intend to use. Check the hosting and map-provider terms for your intended use before deploying.
+
+## Agency listing imports
+
+See the [source-by-source feasibility assessment](docs/source-feasibility.md) and [authorised export setup and review guide](docs/agency-import.md). The catalogue currently displays the fictional database samples. Real agency records need an approved source registration and verification against the original listings before publication.
