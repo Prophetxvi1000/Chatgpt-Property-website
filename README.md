@@ -1,11 +1,11 @@
 # Għar Malta
 
-Għar Malta is an interactive property directory prototype for Malta and Gozo. The catalogue contains 50 fictional homes across 25 localities. The nine reusable property photographs are AI-generated illustrations, and map pins represent approximate locations. Every card carries a **Fictional** label.
+Għar Malta is an interactive property directory prototype for Malta and Gozo. The catalogue contains 50 fictional homes across 25 localities. The nine reusable property photographs are AI-generated illustrations. The map demonstrates both exact fictional points and approximate locality markers. Every card carries a **Fictional** label.
 
 ## Open the preview
 
 1. Open the **website preview** link in the Codex response for this project.
-2. On desktop, select a price marker to highlight and scroll to its listing. A marker with a + count opens a closer map view. Select a property's title to locate it on the map.
+2. On desktop, select a price marker to highlight and scroll to its listing. A group shows its lowest asking price and the number of properties. Select a group to zoom in, or select a listing card to centre its location on the map.
 3. On a phone, use **Listings** and **Map** to switch views. Tap a listing title to open its map location. Tap an individual marker to return to the matching listing.
 4. Use the search bar for property names or localities, then narrow by island, property type or asking-price cap. Open **Filters** for the full set of criteria and **Sort properties** to change the result order. The list and map share the same results. The heart button saves a property in this browser.
 
@@ -26,6 +26,20 @@ npm run build
 NODE_USE_ENV_PROXY=1 npm run start -- --hostname 0.0.0.0 --port 3000
 ```
 
+## Map layers and location accuracy
+
+- Use the **Full-screen map** button to expand the map on desktop or mobile. Select a marker, then choose **View listing** to return to its highlighted card. Use **Exit full-screen map** or press Escape to return to the split view.
+- **Street** uses OpenFreeMap and OpenStreetMap. **Satellite** shows a Sentinel-2 scene of Malta and Gozo captured on 24 August 2026. Image detail is limited by the source resolution, and coverage is limited to the islands and nearby water.
+- **Locality boundaries** shows the OpenStreetMap administrative areas for Malta’s 68 local councils. These show locality coverage for orientation.
+- Exact demo points use solid outlines. Approximate markers use a dashed outline and an **≈** prefix and show a general locality reference. For future agency imports, send coarse display coordinates for approximate listings and keep any private address or rooftop coordinates outside the public catalogue.
+- Spatial indexing limits marker processing to the current viewport. Existing marker buttons are reused, clusters show their lowest asking price, crowded or coincident pins can be browsed as a group, and listings are paginated in sets of 60. The test suite checks the spatial index with 50,000 synthetic points. A larger live catalogue can serve viewport queries or vector tiles from PostGIS to keep the initial payload small.
+
+### Map data and attribution
+
+- **Street:** OpenFreeMap Liberty, OpenMapTiles and © OpenStreetMap contributors. [OpenFreeMap](https://openfreemap.org/) · [OpenStreetMap copyright](https://www.openstreetmap.org/copyright)
+- **Local councils:** The downloadable [GeoJSON](./public/maps/malta-local-councils.geojson) contains the Malta extract’s administrative level 8 polygons, selected from the Geofabrik OSM extract and converted to WGS 84 GeoJSON. © OpenStreetMap contributors, available under ODbL 1.0. [Geofabrik Malta extract](https://download.geofabrik.de/europe/malta.html) · [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)
+- **Satellite:** Contains modified Copernicus Sentinel data 2026. The source scene is `S2B_33SVV_20260824_0_L2A` from Earth Search. Its true-colour composite was cropped to the Maltese islands, reprojected to Web Mercator and encoded as WebP. The image is served locally. [Source imagery](https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/33/S/VV/2026/8/S2B_33SVV_20260824_0_L2A/TCI.tif) · [Copernicus Sentinel data legal notice](https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice)
+
 ## Run on your computer
 
 1. Install [Node.js LTS](https://nodejs.org/) version 22 or newer and [Git](https://git-scm.com/).
@@ -39,7 +53,7 @@ NODE_USE_ENV_PROXY=1 npm run start -- --hostname 0.0.0.0 --port 3000
 
 4. Open [http://localhost:3000](http://localhost:3000) in your browser. To stop the server, press **Ctrl+C**.
 
-The demo requires no account, credentials, API keys, or subscription. The map uses OpenFreeMap’s Liberty vector basemap with OpenStreetMap data and visible attribution. A connection from the Next.js server to the tile host is required for the basemap. Review [OpenFreeMap’s service documentation](https://openfreemap.org/) before production deployment.
+The demo requires no account, credentials, API keys, or subscription. The map uses OpenFreeMap’s Liberty vector basemap with OpenStreetMap data and visible attribution. A connection from the Next.js server to the tile host is required for the street basemap. Review [OpenFreeMap’s service documentation](https://openfreemap.org/) before production deployment.
 
 ## Project structure
 
@@ -47,7 +61,10 @@ The demo requires no account, credentials, API keys, or subscription. The map us
 | --- | --- |
 | `app/` | Next.js App Router page, same-origin map tiles, metadata and Tailwind CSS styling |
 | `components/explorer.tsx` | Responsive listing explorer, filters, saved properties and details |
-| `components/property-map.tsx` | MapLibre map, clickable prices, marker grouping and visible-map search |
+| `components/property-map.tsx` | MapLibre view, full-screen controls and visible-map search |
+| `components/map-layers.tsx` | Satellite imagery and locality boundary layers |
+| `components/map-listing-markers.ts`, `lib/map-listings.ts` | Spatial indexing, viewport marker reuse and clustering |
+| `public/maps/` | OpenStreetMap council boundaries and Copernicus imagery |
 | `components/map-search-area.ts` | Map input and GeoJSON overlays for drawn areas |
 | `components/search-filters.tsx` | Advanced filters and local search preference controls |
 | `lib/property-search.ts`, `lib/geography.ts` | Shared filtering, sorting and geometry |

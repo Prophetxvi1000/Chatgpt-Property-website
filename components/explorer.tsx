@@ -7,7 +7,7 @@ import {
   ArrowDownWideNarrow, ArrowUpRight, Bath, BedDouble, Building2, ChevronDown, Compass,
   FlaskConical, Heart, List, Map as MapIcon, MapPin, Maximize, Search, X,
 } from "lucide-react";
-import { formatFloor, formatPrice, pricePerM2, propertyTypes, type Coordinates, type Listing } from "@/lib/listings";
+import { formatFloor, formatPrice, locationLabel, pricePerM2, propertyTypes, type Coordinates, type Listing } from "@/lib/listings";
 import { activeFilterCount, defaultFilters, readSavedSearch, searchListings, searchStorageKey, sortOptions, type FilterOptions, type SearchFilters } from "@/lib/property-search";
 import type { MapView } from "@/lib/geography";
 import { SearchFiltersPanel } from "./search-filters";
@@ -18,6 +18,7 @@ const PropertyMap = dynamic(() => import("./property-map"), {
 });
 
 const savedKey = "ghar-malta-saved-v1";
+const resultsPerPage = 60;
 const budgets = [300000, 400000, 500000, 650000, 800000, 1000000];
 
 function Specs({ listing }: { listing: Listing }) {
@@ -39,7 +40,8 @@ function ListingCard({ listing, selected, saved, choose, toggleSaved, openDetail
   openDetails: (listing: Listing) => void;
 }) {
   return (
-    <article id={listing.id} data-testid="listing-card" className={`listing-card${selected ? " card-selected" : ""}`}>
+    <article id={listing.id} data-testid="listing-card" className={`listing-card${selected ? " card-selected" : ""}`}
+      onClick={(event) => { if (!(event.target as Element).closest("button")) choose(listing); }}>
       <div className="card-photo">
         <Image src={listing.photoUrl} alt={`Illustrative photograph for ${listing.title.toLowerCase()}`} fill sizes="(max-width: 640px) 100vw, (max-width: 1100px) 45vw, 23vw" loading={Number(listing.id.slice(5)) <= 2 ? "eager" : "lazy"} unoptimized />
         <span className="fictional-tag">Fictional</span>
@@ -51,6 +53,7 @@ function ListingCard({ listing, selected, saved, choose, toggleSaved, openDetail
         <div className="card-price">{formatPrice(listing.price)}</div>
         <h3><button type="button" className="card-title" aria-pressed={selected} aria-label={`Show ${listing.title} in ${listing.locality} on the map`} onClick={() => choose(listing)}>{listing.title}</button></h3>
         <p className="card-location"><MapPin size={14} aria-hidden="true" /> {listing.locality}, {listing.island}</p>
+        <span className={`card-precision ${listing.locationPrecision}`}>{locationLabel(listing)}</span>
         <div className="card-footer">
           <Specs listing={listing} />
           <button type="button" className="detail-button" aria-label={`View details for ${listing.title} in ${listing.locality}`} onClick={() => openDetails(listing)}><ArrowUpRight size={17} /></button>
@@ -62,6 +65,8 @@ function ListingCard({ listing, selected, saved, choose, toggleSaved, openDetail
 
 export function Explorer({ listings, options }: { listings: Listing[]; options: FilterOptions }) {
   const [filters, setFilters] = useState<SearchFilters>(defaultFilters);
+  const [expanded, setExpanded] = useState(false);
+  const [resultPage, setResultPage] = useState(0);
   const [mapView, setMapView] = useState<MapView | null>(null);
   const [draft, setDraft] = useState<Coordinates[] | null>(null);
   const [savedSearch, setSavedSearch] = useState<ReturnType<typeof readSavedSearch>>(null);
@@ -96,6 +101,9 @@ export function Explorer({ listings, options }: { listings: Listing[]; options: 
   const available = useMemo(() => view === "explore" ? listings : listings.filter(({ id }) => saved.includes(id)), [listings, view, saved]);
   const extent = filters.withinView ? mapView : null;
   const visible = useMemo(() => searchListings(available, filters, extent), [available, filters, extent]);
+  const pages = Math.ceil(visible.length / resultsPerPage);
+  const currentPage = Math.min(resultPage, Math.max(0, pages - 1));
+  const shown = visible.slice(currentPage * resultsPerPage, (currentPage + 1) * resultsPerPage);
   const selected = visible.some(({ id }) => id === selectedId) ? selectedId : null;
   const count = activeFilterCount(filters);
   const filtered = count > 0;
@@ -105,12 +113,14 @@ export function Explorer({ listings, options }: { listings: Listing[]; options: 
   function changeFilter<K extends keyof SearchFilters>(key: K, value: SearchFilters[K]) {
     setFilters((previous) => ({ ...previous, [key]: value }));
     setSaveStatus("");
+    setResultPage(0);
   }
 
   function clearFilters() {
     setFilters(defaultFilters);
     setDraft(null);
     setSaveStatus("");
+    setResultPage(0);
   }
 
   function saveSearch() {
@@ -129,25 +139,31 @@ export function Explorer({ listings, options }: { listings: Listing[]; options: 
   function loadSearch() {
     if (!savedSearch) return;
     setFilters(savedSearch.filters);
+    setResultPage(0);
     setDraft(null);
     setView("explore");
     if (savedSearch.camera) setFocusRequest({ ...savedSearch.camera });
     setSaveStatus("Saved search loaded.");
   }
 
-  const selectFromMap = useCallback((id: string) => {
+  const selectFromMap = useCallback((id: string, reveal: boolean) => {
     setSelectedId(id);
+    if (!reveal) return;
+    const index = visible.findIndex((entry) => entry.id === id);
+    if (index >= 0) setResultPage(Math.floor(index / resultsPerPage));
     setMobileView("list");
     pendingScroll.current = id;
     requestAnimationFrame(() => {
       if (pendingScroll.current !== id) return;
-      document.getElementById(id)?.scrollIntoView({
+      const card = document.getElementById(id);
+      card?.scrollIntoView({
         block: "nearest",
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
       });
+      card?.querySelector<HTMLButtonElement>(".card-title")?.focus({ preventScroll: true });
       pendingScroll.current = null;
     });
-  }, []);
+  }, [visible]);
 
   function selectFromCard(listing: Listing) {
     setSelectedId(listing.id);
@@ -162,7 +178,7 @@ export function Explorer({ listings, options }: { listings: Listing[]; options: 
 
   return (
     <>
-      <header className="site-header">
+      <header className="site-header" inert={expanded}>
         <div className="header-inner">
           <button type="button" className="brand" onClick={() => { setView("explore"); setMobileView("list"); clearFilters(); }}>
             <span className="brand-mark"><Building2 size={22} strokeWidth={1.8} /></span>
@@ -177,7 +193,7 @@ export function Explorer({ listings, options }: { listings: Listing[]; options: 
       </header>
 
       <main>
-        <section className="intro" aria-labelledby="page-title">
+        <section className="intro" aria-labelledby="page-title" inert={expanded}>
           <div className="intro-content">
             <p className="eyebrow"><MapPin size={15} /> MALTA &amp; GOZO</p>
             <h1 id="page-title">Find your place in the islands<span>.</span></h1>
@@ -186,7 +202,7 @@ export function Explorer({ listings, options }: { listings: Listing[]; options: 
           <div className="demo-notice"><FlaskConical size={19} aria-hidden="true" /><div><strong>Fictional listings</strong><p>Properties and photos are illustrative.</p></div></div>
         </section>
 
-        <div className="filter-bar" role="search" aria-label="Filter property listings">
+        <div className="filter-bar" inert={expanded} role="search" aria-label="Filter property listings">
           <div className="search-field">
             <Search size={20} aria-hidden="true" />
             <input type="search" aria-label="Search localities or properties" placeholder="Search localities or properties" value={filters.query} onChange={(event) => changeFilter("query", event.target.value)} />
@@ -201,16 +217,16 @@ export function Explorer({ listings, options }: { listings: Listing[]; options: 
           {(filtered || filters.sort !== "featured") && <button type="button" className="clear-button" onClick={clearFilters}>Clear filters</button>}
         </div>
 
-        <div className="mobile-switch" aria-label="Results view">
+        <div className="mobile-switch" aria-label="Results view" inert={expanded}>
           <button type="button" aria-pressed={mobileView === "list"} onClick={() => setMobileView("list")}><List size={17} /> Listings</button>
           <button type="button" aria-pressed={mobileView === "map"} onClick={() => setMobileView("map")}><MapIcon size={17} /> Map</button>
         </div>
 
         <div className="split-view" data-mobile-view={mobileView}>
           <div className="map-column"><PropertyMap listings={visible} selected={selected} onSelect={selectFromMap} focusRequest={focusRequest}
-            onMapView={setMapView} withinView={filters.withinView} onWithinView={() => changeFilter("withinView", !filters.withinView)}
+            expanded={expanded} onExpanded={setExpanded} onMapView={setMapView} withinView={filters.withinView} onWithinView={() => changeFilter("withinView", !filters.withinView)}
             polygon={filters.polygon} onPolygon={(polygon) => changeFilter("polygon", polygon)} draft={draft} onDraft={setDraft} /></div>
-          <section className="results" aria-labelledby="result-title">
+          <section className="results" aria-labelledby="result-title" inert={expanded}>
             <div className="results-header">
               <div>
                 <h2 id="result-title">{view === "saved" ? "Saved properties" : "Explore properties"}</h2>
@@ -220,7 +236,7 @@ export function Explorer({ listings, options }: { listings: Listing[]; options: 
             </div>
             {visible.length > 0 ? (
               <div className="cards-grid">
-                {visible.map((listing) => <ListingCard key={listing.id} listing={listing} selected={listing.id === selected} saved={saved.includes(listing.id)} choose={selectFromCard} toggleSaved={toggleSaved} openDetails={showDetails} />)}
+                {shown.map((listing) => <ListingCard key={listing.id} listing={listing} selected={listing.id === selected} saved={saved.includes(listing.id)} choose={selectFromCard} toggleSaved={toggleSaved} openDetails={showDetails} />)}
               </div>
             ) : (
               <div className="empty-state">
@@ -230,6 +246,15 @@ export function Explorer({ listings, options }: { listings: Listing[]; options: 
                 {filtered && <button type="button" className="clear-button" onClick={clearFilters}>Clear filters</button>}
               </div>
             )}
+            {pages > 1 && <nav className="results-pagination" aria-label="Results pages">
+              <button type="button" className="secondary-button" disabled={currentPage === 0} onClick={() => {
+                setResultPage(currentPage - 1); document.getElementById("result-title")?.scrollIntoView();
+              }}>Previous</button>
+              <span>Page {currentPage + 1} of {pages}</span>
+              <button type="button" className="secondary-button" disabled={currentPage + 1 === pages} onClick={() => {
+                setResultPage(currentPage + 1); document.getElementById("result-title")?.scrollIntoView();
+              }}>Next</button>
+            </nav>}
           </section>
         </div>
       </main>
@@ -245,6 +270,9 @@ export function Explorer({ listings, options }: { listings: Listing[]; options: 
             <div className="card-price">{formatPrice(details.price)}</div>
             <h2 id="details-title">{details.title}</h2>
             <p className="card-location"><MapPin size={15} aria-hidden="true" /> {details.locality}, {details.island}</p>
+            <p className="dialog-note">{details.locationPrecision === "approximate"
+              ? "Approximate area. The marker shows the general locality and does not identify a property address."
+              : "Exact point for this fictional listing."}</p>
             <Specs listing={details} />
             <dl className="listing-facts">
               <div><dt>External area</dt><dd>{details.externalAreaM2 === null ? "Unknown" : `${details.externalAreaM2} m²`}</dd></div>

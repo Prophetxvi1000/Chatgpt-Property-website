@@ -19,9 +19,18 @@ async function expectResults(page: Page, expected: Listing[], ordered = false) {
     return sort ? found.sort() : found;
   }, !ordered)).toEqual(ordered ? ids : [...ids].sort());
 
-  await expect.poll(() => page.locator("[data-listing-ids]").evaluateAll((markers) =>
-    markers.flatMap((marker) => (marker.getAttribute("data-listing-ids") ?? "").split(" ")).sort(),
-  )).toEqual([...ids].sort());
+  await expectMapResults(page, ids);
+}
+
+async function expectMapResults(page: Page, ids: string[]) {
+  await expect.poll(() => page.locator("[data-marker-count]").evaluateAll((markers, expected) => {
+    const expectedIds = new Set(expected);
+    return {
+      total: markers.reduce((sum, marker) => sum + Number(marker.getAttribute("data-marker-count")), 0),
+      unexpected: markers.map((marker) => marker.getAttribute("data-property-marker"))
+        .filter((id) => id !== "group" && !expectedIds.has(id ?? "")),
+    };
+  }, ids)).toEqual({ total: ids.length, unexpected: [] });
 }
 
 type Case = [label: string, value: string, expected: (listing: Listing) => boolean, control?: "select"];
@@ -128,9 +137,7 @@ test("visible map search follows the camera and can be turned off", async ({ pag
   await expect(page.locator("#demo-004")).toBeVisible();
   const inView = await cards.evaluateAll((items) => items.map((item) => item.id).sort());
   expect(inView.length).toBeGreaterThan(0);
-  await expect.poll(() => page.locator("[data-listing-ids]").evaluateAll((markers) =>
-    markers.flatMap((marker) => marker.getAttribute("data-listing-ids")!.split(" ")).sort(),
-  )).toEqual(inView);
+  await expectMapResults(page, inView);
 
   const panel = await openFilters(page);
   await panel.getByRole("button", { name: "Save search" }).click();

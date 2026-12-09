@@ -26,6 +26,7 @@ export interface Listing {
   listedOn: string | null;
   agency: string | null;
   coordinates: Coordinates;
+  locationPrecision: "exact" | "approximate";
   photoUrl: string;
   fictional: boolean;
 }
@@ -74,6 +75,7 @@ const fictionalListings: Listing[] = Array.from({ length: 50 }, (_, index) => {
   const [title, type, basePrice, bedrooms, bathrooms, area, photo] = sample;
   const isSecondInLocality = index >= localities.length;
   const adjustment = index < 9 ? 0 : (index % 11 - 5) * 6500;
+  const locationPrecision = index % 4 === 0 ? "exact" : "approximate";
   return {
     id: `demo-${String(index + 1).padStart(3, "0")}`,
     title,
@@ -92,7 +94,10 @@ const fictionalListings: Listing[] = Array.from({ length: 50 }, (_, index) => {
     tenure: index % 7 > 4 ? "Ground rent" : "Freehold",
     listedOn: new Date(Date.UTC(2026, 11, 9 - (index * 17) % 65)).toISOString().slice(0, 10),
     agency: demoAgencies[Math.floor(index / 3) % demoAgencies.length],
-    coordinates: isSecondInLocality ? [longitude - 0.00055, latitude + 0.0004] : [longitude, latitude],
+    locationPrecision,
+    coordinates: locationPrecision === "approximate"
+      ? [Number(longitude.toFixed(3)), Number(latitude.toFixed(3))]
+      : [longitude + (isSecondInLocality ? -0.00055 : 0), latitude + (isSecondInLocality ? 0.0004 : 0)],
     photoUrl: `/images/home-${photo}.webp`,
     fictional: true,
   };
@@ -105,6 +110,10 @@ export async function getListings(): Promise<Listing[]> {
 const euros = new Intl.NumberFormat("en-MT", { maximumFractionDigits: 0 });
 export function formatPrice(price: number) {
   return `€${euros.format(price)}`;
+}
+
+export function locationLabel(listing: Listing) {
+  return listing.locationPrecision === "exact" ? "Exact location" : "Approximate area";
 }
 
 export function markerPrice(price: number) {

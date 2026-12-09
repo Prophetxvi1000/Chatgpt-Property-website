@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import * as maplibregl from "maplibre-gl";
 import { type Map as MapInstance, type LngLatBoundsLike } from "maplibre-gl";
-import { LocateFixed, Minus, Pentagon, Plus, Scan, X } from "lucide-react";
-import { formatPrice, markerPrice, type Coordinates, type Listing } from "@/lib/listings";
+import { LocateFixed, Maximize, Minimize, Minus, Pentagon, Plus, Scan, X } from "lucide-react";
+import { formatPrice, locationLabel, type Coordinates, type Listing } from "@/lib/listings";
 import { validPolygon, type MapView } from "@/lib/geography";
+import { MapLayers, useMapLayers, type Basemap } from "./map-layers";
+import { useListingMarkers } from "./map-listing-markers";
 import { useMapSearchArea } from "./map-search-area";
 
 const islandBounds: LngLatBoundsLike = [[14.173, 35.806], [14.583, 36.090]];
@@ -14,7 +16,9 @@ const tileOrigin = "https://tiles.openfreemap.org";
 interface Props {
   listings: Listing[];
   selected: string | null;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, reveal: boolean) => void;
+  expanded: boolean;
+  onExpanded: (expanded: boolean) => void;
   focusRequest: { listing: Listing } | Pick<MapView, "center" | "zoom"> | null;
   onMapView: (view: MapView) => void;
   withinView: boolean;
@@ -31,16 +35,65 @@ function fitIslands(map: MapInstance, duration = 0) {
 
 export default function PropertyMap({
   listings, selected, onSelect, focusRequest, onMapView, withinView, onWithinView,
-  polygon, onPolygon, draft, onDraft,
+  polygon, onPolygon, draft, onDraft, expanded, onExpanded,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const expandButton = useRef<HTMLButtonElement>(null);
+  const interacted = useRef(false);
+  const [basemap, setBasemap] = useState<Basemap>("street");
+  const [boundaries, setBoundaries] = useState(false);
+  const [nearby, setNearby] = useState<{ ids: string[]; limit: number } | null>(null);
   const focusSeen = useRef<Props["focusRequest"]>(null);
   const [map, setMap] = useState<MapInstance | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [tileError, setTileError] = useState(false);
   const drawing = draft !== null;
   const canFinish = draft !== null && validPolygon(draft);
+  useMapLayers(map, basemap, boundaries);
   useMapSearchArea(map, polygon, draft, onDraft);
+  const nearbyListings = nearby ? (() => {
+    const ids = new Set(nearby.ids);
+    return listings.filter(({ id }) => ids.has(id));
+  })() : [];
+  const selection = expanded && selected ? listings.find(({ id }) => id === selected) : null;
+
+  const selectMarker = useCallback((id: string) => {
+    setNearby(null);
+    onSelect(id, !expanded);
+  }, [onSelect, expanded]);
+  const openNearby = useCallback((entries: Listing[]) => {
+    setNearby({ ids: entries.map(({ id }) => id), limit: 20 });
+  }, []);
+  useListingMarkers({ map, listings, selected, drawing, onSelect: selectMarker, onNearby: openNearby });
+
+  useEffect(() => {
+    if (!expanded) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previous; };
+  }, [expanded]);
+
+  function handleMapKeys(event: KeyboardEvent<HTMLElement>) {
+    if (event.key === "Escape" && nearby) {
+      setNearby(null);
+      event.stopPropagation();
+    } else if (expanded && event.key === "Escape" && !drawing) {
+      onExpanded(false);
+      expandButton.current?.focus({ preventScroll: true });
+    }
+    if (event.key === "Tab" && expanded) {
+      const items = Array.from(panel.current?.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], [tabindex='0']") ?? [])
+        .filter((element) => element.getClientRects().length > 0);
+      if (items.length && event.shiftKey && document.activeElement === items[0]) {
+        event.preventDefault();
+        items.at(-1)?.focus();
+      } else if (items.length && !event.shiftKey && document.activeElement === items.at(-1)) {
+        event.preventDefault();
+        items[0].focus();
+      }
+    }
+  }
 
   useEffect(() => {
     if (!container.current) return;
@@ -78,15 +131,17 @@ export default function PropertyMap({
     });
     let initialWidth = container.current.clientWidth;
     let initialHeight = container.current.clientHeight;
-    let hasInteracted = false;
-    liveMap.on("movestart", (event) => { if (event.originalEvent) hasInteracted = true; });
+    liveMap.on("movestart", (event) => {
+      if (event.originalEvent) interacted.current = true;
+      setNearby(null);
+    });
     const observer = new ResizeObserver(() => {
       const element = container.current;
       if (!element || (element.clientWidth === initialWidth && element.clientHeight === initialHeight)) return;
       initialWidth = element.clientWidth;
       initialHeight = element.clientHeight;
       liveMap.resize();
-      if (!hasInteracted && !focusSeen.current) fitIslands(liveMap);
+      if (!interacted.current && !focusSeen.current) fitIslands(liveMap);
     });
     observer.observe(container.current);
     return () => {
@@ -102,7 +157,7 @@ export default function PropertyMap({
     if ("listing" in focusRequest) {
       map.easeTo({
         center: focusRequest.listing.coordinates,
-        zoom: Math.max(map.getZoom(), 11.7),
+        zoom: Math.max(map.getZoom(), focusRequest.listing.locationPrecision === "exact" ? 16 : 15),
         duration: 450,
       });
     } else {
@@ -125,76 +180,9 @@ export default function PropertyMap({
     return () => { map.off("moveend", reportView); };
   }, [map, onMapView]);
 
-  useEffect(() => {
-    if (!map) return;
-    let markers: maplibregl.Marker[] = [];
-    const redraw = () => {
-      const focusedId = document.activeElement?.getAttribute("data-marker-key");
-      markers.forEach((marker) => marker.remove());
-      const sorted = [...listings].sort((a, b) => Number(b.id === selected) - Number(a.id === selected));
-      const groups: { point: maplibregl.Point; items: Listing[] }[] = [];
-      const width = map.getCanvas().clientWidth;
-      const height = map.getCanvas().clientHeight;
-
-      for (const listing of sorted) {
-        const point = map.project(listing.coordinates);
-        if (point.x < -55 || point.x > width + 55 || point.y < -35 || point.y > height + 35) continue;
-        const group = map.getZoom() < 17.5 && groups.find(({ point: other, items }) =>
-          items[0].id !== selected && Math.abs(other.x - point.x) < 70 && Math.abs(other.y - point.y) < 33,
-        );
-        if (group) group.items.push(listing);
-        else groups.push({ point, items: [listing] });
-      }
-
-      markers = groups.map(({ items }) => {
-        const [first] = items;
-        const isGroup = items.length > 1;
-        const price = Math.min(...items.map((item) => item.price));
-        const el = document.createElement("button");
-        el.type = "button";
-        el.className = `price-marker${first.id === selected ? " is-selected" : ""}`;
-        el.dataset.markerKey = first.id;
-        el.dataset.listingIds = items.map((item) => item.id).join(" ");
-        el.disabled = drawing;
-        el.dataset.propertyMarker = isGroup ? "group" : first.id;
-        el.setAttribute("aria-label", isGroup
-          ? `${items.length} properties from ${formatPrice(price)} near ${first.locality}. Zoom in.`
-          : `${first.title}, ${first.locality}, ${formatPrice(first.price)}`);
-        if (!isGroup) el.setAttribute("aria-pressed", String(first.id === selected));
-        el.append(document.createTextNode(markerPrice(price)));
-        if (isGroup) {
-          const count = document.createElement("span");
-          count.className = "marker-count";
-          count.textContent = `+${items.length - 1}`;
-          el.append(count);
-        }
-        el.addEventListener("click", (event) => {
-          event.stopPropagation();
-          if (!isGroup) onSelect(first.id);
-          else {
-            const bounds = new maplibregl.LngLatBounds();
-            items.forEach((item) => bounds.extend(item.coordinates));
-            map.fitBounds(bounds, { padding: 65, maxZoom: Math.min(18, map.getZoom() + 2.4), duration: 420 });
-          }
-        });
-        const marker = new maplibregl.Marker({ element: el }).setLngLat(first.coordinates).addTo(map);
-        if (first.id === selected) el.style.zIndex = "2";
-        if (first.id === focusedId) el.focus({ preventScroll: true });
-        return marker;
-      });
-    };
-    redraw();
-    map.on("moveend", redraw);
-    map.on("resize", redraw);
-    return () => {
-      map.off("moveend", redraw);
-      map.off("resize", redraw);
-      markers.forEach((marker) => marker.remove());
-    };
-  }, [map, listings, onSelect, selected, drawing]);
-
   return (
-    <section className="map-panel" aria-label="Interactive property map" data-drawing={drawing}>
+    <section ref={panel} className="map-panel" role={expanded ? "dialog" : "region"} aria-label="Interactive property map"
+      aria-modal={expanded || undefined} data-drawing={drawing} data-expanded={expanded} onKeyDown={handleMapKeys}>
       <div className="map-canvas" ref={container} data-testid="map-canvas" />
       {unavailable ? <p className="map-message" role="status">The map requires WebGL. You can still browse all listings.</p> : (
         <>
@@ -209,6 +197,10 @@ export default function PropertyMap({
             {!drawing && polygon.length > 0 && <button type="button" className="map-search-button" onClick={() => onPolygon([])}>
               <X size={15} aria-hidden="true" /> Clear area
             </button>}
+            <button ref={expandButton} type="button" className="map-search-button map-expand-button" aria-label={expanded ? "Exit full-screen map" : "Full-screen map"}
+              onClick={() => { interacted.current = true; onExpanded(!expanded); }}>
+              {expanded ? <Minimize size={17} aria-hidden="true" /> : <Maximize size={17} aria-hidden="true" />}
+            </button>
           </div>
           {draft !== null && <div className="map-draw-panel">
             <p>Click or tap the map to add points. Use Enter to add a point at the map centre.</p>
@@ -219,11 +211,40 @@ export default function PropertyMap({
               <button type="button" className="primary-button" disabled={!canFinish} onClick={() => { onPolygon(draft); onDraft(null); }}>Search this area</button>
             </div>
           </div>}
+          <div className="map-layer-dock">
+            <MapLayers basemap={basemap} onBasemap={setBasemap} boundaries={boundaries} onBoundaries={() => setBoundaries((value) => !value)} />
+            {basemap === "satellite" && <p className="satellite-credit">
+              Contains modified <a href="https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice" target="_blank" rel="noreferrer">Copernicus Sentinel data</a> (2026)
+            </p>}
+            <div className="precision-legend" aria-label="Marker legend">
+              <span><b className="legend-exact" aria-hidden="true" /> Exact location</span>
+              <span title="Approximate markers show a general area, not an address"><b className="legend-approximate" aria-hidden="true">≈</b> Approximate area</span>
+            </div>
+          </div>
+          {!drawing && nearby && nearbyListings.length > 0 && <div className="nearby-panel">
+            <div className="nearby-header"><strong>{nearbyListings.length} nearby {nearbyListings.length === 1 ? "property" : "properties"}</strong>
+              <button type="button" className="filter-icon-button" aria-label="Close nearby properties" onClick={() => setNearby(null)}><X size={15} /></button>
+            </div>
+            <div className="nearby-scroll">
+              {nearbyListings.slice(0, nearby.limit).map((listing) => (
+                <button type="button" key={listing.id} onClick={() => selectMarker(listing.id)}>
+                  <span>{listing.title}, {listing.locality}</span><small>{formatPrice(listing.price)} · {locationLabel(listing)}</small>
+                </button>
+              ))}
+              {nearby.limit < nearbyListings.length && <button type="button" onClick={() => setNearby({ ...nearby, limit: nearby.limit + 20 })}>Show more</button>}
+            </div>
+          </div>}
+          {!drawing && !nearbyListings.length && selection && <div className="map-selection">
+            <div><strong>{selection.title} · {formatPrice(selection.price)}</strong>
+              <p>{selection.locality} · {locationLabel(selection)}</p>
+            </div>
+            <button type="button" className="primary-button" onClick={() => { onExpanded(false); onSelect(selection.id, true); }}>View listing</button>
+          </div>}
           {tileError && <p className="map-message" role="status">Basemap tiles are temporarily unavailable.</p>}
           <div className="map-tools">
             <div className="zoom-tools">
-              <button type="button" aria-label="Zoom in" disabled={!map} onClick={() => map?.zoomIn()}><Plus size={19} /></button>
-              <button type="button" aria-label="Zoom out" disabled={!map} onClick={() => map?.zoomOut()}><Minus size={19} /></button>
+              <button type="button" aria-label="Zoom in" disabled={!map} onClick={() => { interacted.current = true; map?.zoomIn(); }}><Plus size={19} /></button>
+              <button type="button" aria-label="Zoom out" disabled={!map} onClick={() => { interacted.current = true; map?.zoomOut(); }}><Minus size={19} /></button>
             </div>
             <button type="button" className="map-reset" aria-label="Show Malta and Gozo" disabled={!map} onClick={() => { if (map) fitIslands(map, 450); }}><LocateFixed size={19} /></button>
           </div>
