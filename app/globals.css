@@ -273,3 +273,4 @@ main { @apply mx-auto max-w-[1740px]; }
 .satellite-credit a { @apply underline; }
 .map-panel:has(.satellite-credit) .nearby-panel,
 .map-panel:has(.satellite-credit) .map-selection { @apply bottom-[127px]; }
+.photo-placeholder { @apply absolute inset-0 grid content-center justify-items-center gap-2 text-sm font-bold text-muted; }

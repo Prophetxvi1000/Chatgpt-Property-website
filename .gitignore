@@ -9,3 +9,6 @@ playwright-report/
 test-results/
 .vercel/
 /public/vendor/
+
+/supabase/.temp/
+/supabase/.branches/

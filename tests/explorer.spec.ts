@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { getListings } from "../lib/listings";
+import { demoId, getListings } from "./catalogue-fixture";
 
 test("the dataset covers Malta and Gozo with 50 unique fictional properties", async () => {
   const listings = await getListings();
@@ -60,15 +60,15 @@ test("map and results select each other and use identical filters", async ({ pag
   await page.getByLabel("Property type").selectOption("Apartment");
   const card = page.getByTestId("listing-card");
   await expect(card).toHaveCount(1);
-  const marker = map.locator('[data-property-marker="demo-001"]');
+  const marker = map.locator(`[data-property-marker="${demoId(1)}"]`);
   await marker.click();
   await expect(card).toHaveClass(/card-selected/);
   await expect(marker).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("searchbox").fill("");
   await page.getByLabel("Property type").selectOption("");
-  const gozoCard = page.locator("#demo-004");
+  const gozoCard = page.locator(`#${demoId(4)}`);
   await gozoCard.getByRole("button", { name: /show .* on the map/i }).click();
-  await expect(map.locator('[data-property-marker="demo-004"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(map.locator(`[data-property-marker="${demoId(4)}"]`)).toHaveAttribute("aria-pressed", "true");
 });
 
 test("mobile map and list switch without horizontal overflow", async ({ page }) => {
@@ -80,7 +80,7 @@ test("mobile map and list switch without horizontal overflow", async ({ page }) 
   await firstCard.getByRole("button", { name: /show .* on the map/i }).click();
   await expect(page.getByRole("button", { name: "Map", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(firstCard).toBeHidden();
-  const marker = page.locator('[data-property-marker="demo-001"]');
+  const marker = page.locator(`[data-property-marker="${demoId(1)}"]`);
   await expect(marker).toHaveAttribute("aria-pressed", "true");
   await marker.click();
   await expect(firstCard).toBeVisible();

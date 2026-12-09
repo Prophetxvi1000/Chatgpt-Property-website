@@ -31,6 +31,11 @@ function Specs({ listing }: { listing: Listing }) {
   );
 }
 
+function ListingPhoto({ listing, sizes }: { listing: Listing; sizes: string }) {
+  if (!listing.photoUrl) return <div className="photo-placeholder"><Building2 size={26} aria-hidden="true" /> Photo unavailable</div>;
+  return <Image src={listing.photoUrl} alt={listing.photoAlt || listing.title} fill sizes={sizes} unoptimized />;
+}
+
 function ListingCard({ listing, selected, saved, choose, toggleSaved, openDetails }: {
   listing: Listing;
   selected: boolean;
@@ -43,8 +48,8 @@ function ListingCard({ listing, selected, saved, choose, toggleSaved, openDetail
     <article id={listing.id} data-testid="listing-card" className={`listing-card${selected ? " card-selected" : ""}`}
       onClick={(event) => { if (!(event.target as Element).closest("button")) choose(listing); }}>
       <div className="card-photo">
-        <Image src={listing.photoUrl} alt={`Illustrative photograph for ${listing.title.toLowerCase()}`} fill sizes="(max-width: 640px) 100vw, (max-width: 1100px) 45vw, 23vw" loading={Number(listing.id.slice(5)) <= 2 ? "eager" : "lazy"} unoptimized />
-        <span className="fictional-tag">Fictional</span>
+        <ListingPhoto listing={listing} sizes="(max-width: 640px) 100vw, (max-width: 1100px) 45vw, 23vw" />
+        {listing.fictional && <span className="fictional-tag">Fictional</span>}
         <button type="button" className="heart-button" aria-label={`Save ${listing.title} in ${listing.locality}`} aria-pressed={saved} onClick={() => toggleSaved(listing.id)}>
           <Heart size={17} fill={saved ? "currentColor" : "none"} />
         </button>
@@ -64,6 +69,7 @@ function ListingCard({ listing, selected, saved, choose, toggleSaved, openDetail
 }
 
 export function Explorer({ listings, options }: { listings: Listing[]; options: FilterOptions }) {
+  const hasFictionalListings = listings.some(({ fictional }) => fictional);
   const [filters, setFilters] = useState<SearchFilters>(defaultFilters);
   const [expanded, setExpanded] = useState(false);
   const [resultPage, setResultPage] = useState(0);
@@ -85,7 +91,12 @@ export function Explorer({ listings, options }: { listings: Listing[]; options: 
       try { setSavedSearch(readSavedSearch(localStorage.getItem(searchStorageKey))); } catch {}
       try {
         const value: unknown = JSON.parse(localStorage.getItem(savedKey) ?? "[]");
-        if (Array.isArray(value)) setSaved(listings.map(({ id }) => id).filter((id) => value.includes(id)));
+        if (Array.isArray(value)) {
+          const ids = new Set(value);
+          setSaved(listings.filter((listing) => ids.has(listing.id) || (
+            listing.fictional && /^demo-\d{3}$/.test(listing.reference) && ids.has(listing.reference)
+          )).map(({ id }) => id));
+        }
       } catch {
         // Browsing remains available when storage is disabled.
       }
@@ -199,7 +210,7 @@ export function Explorer({ listings, options }: { listings: Listing[]; options: 
             <h1 id="page-title">Find your place in the islands<span>.</span></h1>
             <p className="intro-copy">Explore properties across Malta and Gozo on one interactive map.</p>
           </div>
-          <div className="demo-notice"><FlaskConical size={19} aria-hidden="true" /><div><strong>Fictional listings</strong><p>Properties and photos are illustrative.</p></div></div>
+          {hasFictionalListings && <div className="demo-notice"><FlaskConical size={19} aria-hidden="true" /><div><strong>Fictional listings</strong><p>Listings labelled fictional use illustrative photos.</p></div></div>}
         </section>
 
         <div className="filter-bar" inert={expanded} role="search" aria-label="Filter property listings">
@@ -262,8 +273,8 @@ export function Explorer({ listings, options }: { listings: Listing[]; options: 
       <dialog ref={dialog} className="property-dialog" aria-labelledby="details-title" onClose={() => setDetails(null)}>
         {details && <>
           <div className="dialog-image">
-            <Image src={details.photoUrl} alt={`Illustrative photograph for ${details.title.toLowerCase()}`} fill sizes="560px" unoptimized />
-            <span className="fictional-tag">Fictional</span>
+            <ListingPhoto listing={details} sizes="560px" />
+            {details.fictional && <span className="fictional-tag">Fictional</span>}
             <button type="button" className="heart-button" aria-label="Close property details" onClick={() => dialog.current?.close()}><X size={19} /></button>
           </div>
           <div className="dialog-body">
@@ -272,7 +283,7 @@ export function Explorer({ listings, options }: { listings: Listing[]; options: 
             <p className="card-location"><MapPin size={15} aria-hidden="true" /> {details.locality}, {details.island}</p>
             <p className="dialog-note">{details.locationPrecision === "approximate"
               ? "Approximate area. The marker shows the general locality and does not identify a property address."
-              : "Exact point for this fictional listing."}</p>
+              : details.fictional ? "Exact point for this fictional listing." : "Exact location supplied for this listing."}</p>
             <Specs listing={details} />
             <dl className="listing-facts">
               <div><dt>External area</dt><dd>{details.externalAreaM2 === null ? "Unknown" : `${details.externalAreaM2} m²`}</dd></div>
@@ -284,8 +295,11 @@ export function Explorer({ listings, options }: { listings: Listing[]; options: 
               <div><dt>Tenure</dt><dd>{details.tenure ?? "Unknown"}</dd></div>
               <div><dt>Date listed</dt><dd>{details.listedOn ? new Intl.DateTimeFormat("en-MT", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(details.listedOn)) : "Unknown"}</dd></div>
               <div><dt>Agency</dt><dd>{details.agency ?? "Unknown"}</dd></div>
+              <div><dt>Last verified</dt><dd>{details.lastVerifiedAt ? new Intl.DateTimeFormat("en-MT", { dateStyle: "medium", timeZone: "Europe/Malta" }).format(new Date(details.lastVerifiedAt)) : "Unknown"}</dd></div>
+              <div><dt>Listing reference</dt><dd>{details.reference}</dd></div>
             </dl>
-            <p className="dialog-note">This {details.type.toLowerCase()} is fictional. Its photo and position are illustrative.</p>
+            {details.description && <p className="dialog-note whitespace-pre-line">{details.description}</p>}
+            {!details.fictional && <a className="dialog-note underline" href={details.sourceUrl} target="_blank" rel="noreferrer">View original agency listing</a>}
             <button type="button" className="primary-button" onClick={() => { selectFromCard(details); dialog.current?.close(); }}><MapPin size={17} /> Show on map</button>
           </div>
         </>}

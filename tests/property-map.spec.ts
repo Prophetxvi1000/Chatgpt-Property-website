@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { getListings } from "../lib/listings";
+import { demoId, getListings } from "./catalogue-fixture";
 import { buildListingIndex } from "../lib/map-listings";
 
 test("zoomed-out clusters give way to individual priced markers and the card follows selection", async ({ page }) => {
@@ -13,9 +13,9 @@ test("zoomed-out clusters give way to individual priced markers and the card fol
   await cluster.click();
   await expect.poll(() => map.locator(".cluster-marker").count()).not.toBe(initialClusters);
 
-  const exactCard = page.locator("#demo-001");
+  const exactCard = page.locator(`#${demoId(1)}`);
   await exactCard.locator(".card-photo").click();
-  const exact = map.locator('[data-property-marker="demo-001"]');
+  const exact = map.locator(`[data-property-marker="${demoId(1)}"]`);
   await expect(exact).toHaveAttribute("aria-pressed", "true");
   await expect(exact).toHaveAccessibleName(/€495,000.*Exact location/);
   await expect(exact).toHaveAttribute("data-precision", "exact");
@@ -23,9 +23,9 @@ test("zoomed-out clusters give way to individual priced markers and the card fol
   await exact.click();
   await expect(exactCard).toHaveClass(/card-selected/);
 
-  const approximateCard = page.locator("#demo-004");
+  const approximateCard = page.locator(`#${demoId(4)}`);
   await approximateCard.getByRole("button", { name: /on the map/ }).click();
-  const approximate = map.locator('[data-property-marker="demo-004"]');
+  const approximate = map.locator(`[data-property-marker="${demoId(4)}"]`);
   await expect(approximate).toHaveAttribute("aria-pressed", "true");
   await expect(approximate).toHaveText("≈ €580k");
   await expect(approximate).toHaveAccessibleName(/€580,000.*Approximate area/);
@@ -39,11 +39,11 @@ test("listings that share an approximate map point can each be selected", async 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   const map = page.getByRole("region", { name: "Interactive property map" });
-  await page.locator("#demo-007").getByRole("button", { name: /on the map/ }).click();
-  await expect(map.locator('[data-property-marker="demo-007"]')).toHaveAttribute("aria-pressed", "true");
+  await page.locator(`#${demoId(7)}`).getByRole("button", { name: /on the map/ }).click();
+  await expect(map.locator(`[data-property-marker="${demoId(7)}"]`)).toHaveAttribute("aria-pressed", "true");
   await map.getByRole("button", { name: /Choose a property/ }).click();
   await map.locator(".nearby-scroll").getByRole("button", { name: /Victoria/ }).click();
-  await expect(page.locator("#demo-032")).toHaveClass(/card-selected/);
+  await expect(page.locator(`#${demoId(32)}`)).toHaveClass(/card-selected/);
 });
 
 test("satellite and locality boundaries are available in full-screen mode", async ({ page }) => {
@@ -77,9 +77,9 @@ test.describe("touch map", () => {
 
   test("opens full screen, switches layers and returns to a selected card", async ({ page }) => {
     await page.goto("/");
-    const card = page.locator("#demo-001");
+    const card = page.locator(`#${demoId(1)}`);
     await card.getByRole("button", { name: /on the map/ }).tap();
-    const marker = page.locator('[data-property-marker="demo-001"]');
+    const marker = page.locator(`[data-property-marker="${demoId(1)}"]`);
     await expect(marker).toHaveAttribute("aria-pressed", "true");
     await page.getByRole("button", { name: "Full-screen map" }).tap();
     const full = page.getByRole("dialog", { name: "Interactive property map" });

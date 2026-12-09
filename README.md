@@ -1,6 +1,6 @@
 # Għar Malta
 
-Għar Malta is an interactive property directory prototype for Malta and Gozo. The catalogue contains 50 fictional homes across 25 localities. The nine reusable property photographs are AI-generated illustrations. The map demonstrates both exact fictional points and approximate locality markers. Every card carries a **Fictional** label.
+Għar Malta is an interactive property directory prototype for Malta and Gozo. The sample Supabase catalogue contains 50 fictional homes across 25 localities. The nine reusable property photographs are AI-generated illustrations. The map demonstrates both exact fictional points and approximate locality markers. Sample cards carry a **Fictional** label.
 
 ## Open the preview
 
@@ -18,7 +18,7 @@ Għar Malta is an interactive property directory prototype for Malta and Gozo. T
 - In **Filters**, choose **Save search** to store one set of preferences, including sorting and geographical settings, in your current browser. Use **Load saved search** after reopening the site. **Reset filters** clears the current search and restores the default sort. Your explicitly saved search is still available.
 - The demo uses fictional listing dates and agency names. The details view shows each listing's searchable attributes.
 
-The preview is private to the Cloud environment owner and depends on the environment running. The app listens on port 3000. To restart the preview in Cloud, open a terminal in the project folder and run:
+The preview is private to the Cloud environment owner and depends on the environment running. The app listens on port 3000 and needs a running database and `.env.local`. To restart the preview in Cloud, open a terminal in the project folder and run:
 
 ```bash
 npm ci
@@ -40,20 +40,36 @@ NODE_USE_ENV_PROXY=1 npm run start -- --hostname 0.0.0.0 --port 3000
 - **Local councils:** The downloadable [GeoJSON](./public/maps/malta-local-councils.geojson) contains the Malta extract’s administrative level 8 polygons, selected from the Geofabrik OSM extract and converted to WGS 84 GeoJSON. © OpenStreetMap contributors, available under ODbL 1.0. [Geofabrik Malta extract](https://download.geofabrik.de/europe/malta.html) · [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)
 - **Satellite:** Contains modified Copernicus Sentinel data 2026. The source scene is `S2B_33SVV_20260824_0_L2A` from Earth Search. Its true-colour composite was cropped to the Maltese islands, reprojected to Web Mercator and encoded as WebP. The image is served locally. [Source imagery](https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/33/S/VV/2026/8/S2B_33SVV_20260824_0_L2A/TCI.tif) · [Copernicus Sentinel data legal notice](https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice)
 
-## Run on your computer
+## Set up your own Supabase project
 
-1. Install [Node.js LTS](https://nodejs.org/) version 22 or newer and [Git](https://git-scm.com/).
-2. Once the project is on GitHub, choose **Code → Download ZIP** and extract it, or clone the repository. In Cloud, the project is already available in `/workspace/ghar-malta`. Open a terminal in the folder containing `package.json`.
-3. Install the dependencies and start the website:
+1. Sign up or sign in to [Supabase](https://supabase.com/dashboard). Choose **New project** in an organisation on the **Free** plan. Name it `ghar-malta`, choose a nearby region and save the generated database password in your password manager.
+2. Install [Node.js LTS](https://nodejs.org/) version 22 or newer and [Git](https://git-scm.com/), then download or clone the GitHub project. Open a terminal in the folder containing `package.json` and run `npm ci`.
+3. In the Supabase project, copy its **Project ref** under **Project Settings → General**. In the terminal, sign in, link the project and apply the database migrations plus the fictional sample data in order:
 
    ```bash
-   npm ci
-   npm run dev
+   npx supabase login
+   npx supabase link --project-ref YOUR_PROJECT_REF
+   npx supabase db push --include-seed
    ```
 
-4. Open [http://localhost:3000](http://localhost:3000) in your browser. To stop the server, press **Ctrl+C**.
+   Use the CLI or browser prompt for Supabase sign-in and the database password if requested. Run the push against the project you intend to use for the sample catalogue. To create the schema with an empty catalogue, run `npx supabase db push` without `--include-seed`.
 
-The demo requires no account, credentials, API keys, or subscription. The map uses OpenFreeMap’s Liberty vector basemap with OpenStreetMap data and visible attribution. A connection from the Next.js server to the tile host is required for the street basemap. Review [OpenFreeMap’s service documentation](https://openfreemap.org/) before production deployment.
+4. In Supabase, open **Connect** for the project URL and **Project Settings → API Keys** for the **Publishable key**. In your code editor, copy `.env.example` to a new file named `.env.local` in the project folder. Paste your two values into that file:
+
+   ```dotenv
+   SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+   SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
+   ```
+
+   Keep this file local. Git ignores it. The Next.js server uses a publishable key with limited catalogue access. Keep the Supabase secret key, service-role key, database password and CLI access token out of app code, GitHub and chat.
+
+5. Run `npm run dev` and open [http://localhost:3000](http://localhost:3000). A seeded project should show **50 properties**. Open a card’s details to check its listing reference and verification date. If the catalogue is unavailable, check the project URL, key, and whether `db push` succeeded. Restart the dev server after editing `.env.local`.
+
+### Run a local Supabase project
+
+Install and start Docker, then run `npx supabase start` from the project directory. It applies the migrations and seed to a local project. Use the local API URL and local publishable key shown by `npx supabase status` in `.env.local`. The app also supports a local legacy **anon** key. Start the website with `npm run dev`. Use `npx supabase stop` when you finish.
+
+Street maps require a connection from Next.js to OpenFreeMap. The satellite image and locality boundaries are served from the project files. [OpenFreeMap service documentation](https://openfreemap.org/)
 
 ## Project structure
 
@@ -68,15 +84,18 @@ The demo requires no account, credentials, API keys, or subscription. The map us
 | `components/map-search-area.ts` | Map input and GeoJSON overlays for drawn areas |
 | `components/search-filters.tsx` | Advanced filters and local search preference controls |
 | `lib/property-search.ts`, `lib/geography.ts` | Shared filtering, sorting and geometry |
-| `lib/listings.ts` | Typed listing model, fictional data and server-side data access function |
+| `lib/listings.ts` | Shared listing model and display formatting |
 | `public/images/` | Local WebP property illustrations |
 | `scripts/copy-map-worker.mjs` | Copies the installed MapLibre worker for same-origin loading |
-| `supabase/migrations/` | PostgreSQL/PostGIS schema for a future Supabase catalogue |
+| `lib/catalogue.ts`, `lib/catalogue-api.ts` | Server-side Supabase catalogue connection and typed response mapping |
+| `supabase/migrations/` | PostgreSQL/PostGIS catalogue schema, permissions, indexes and queries |
+| `supabase/seed.sql` | Fictional sample listings, agencies, photos and price observations |
+| `supabase/tests/` | Rollback-only database validation and capacity checks |
 | `tests/` | Playwright browser checks and fixture checks |
 
 ## Test the app
 
-Run the following commands in the project folder. Playwright starts its own development server on port 3100.
+Connect a seeded test database using `.env.local`, then run the following commands in the project folder. Playwright starts its own development server on port 3100.
 
 ```bash
 npm run lint
@@ -88,23 +107,30 @@ npm test
 
 In Cloud, run `NODE_USE_ENV_PROXY=1 npm test` so the test server uses the Cloud network proxy. To test an already running build, set `PLAYWRIGHT_BASE_URL` to its URL. To use an installed Chromium binary, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its full path.
 
-## Connect a database later
+## Database design
 
-The app currently reads its local fixtures through `getListings()` on the server. An adapter for Supabase can return the same `Listing` shape to the existing interface. Convert PostGIS points to GeoJSON or use `ST_X` and `ST_Y`, returning coordinates as `[longitude, latitude]`. Keep database credentials on the server.
+| Table | What it stores |
+| --- | --- |
+| `properties` | Canonical property UUID. Several confirmed agency listings can share it. |
+| `agencies` | Agency UUID, name and website. |
+| `listings` | Stable listing UUID, unique agency and source-reference pair, source URL, title, description, specs, internal and external areas, asking price, generated €/internal m², public PostGIS point and precision, first-listed and last-verified dates, and availability. |
+| `listing_images` | Ordered photo references and permission basis. Only reviewed entries can be marked public. |
+| `listing_price_history` | Initial and changed asking-price observations, written automatically. Repeated writes of the same price leave history unchanged. |
+| `listing_duplicate_candidates` | Cross-agency review pairs with evidence and review status. A candidate does not merge property records. |
 
-The migrations define agencies, listings, search attributes, publication status, an agency-scoped external ID for repeatable imports, and indexes for searching and map bounds. The additional search attributes allow unknown values for existing or incomplete agency records. Row-level security lets public clients read available listings and their agencies. Future scheduled import jobs can upsert approved agency feeds by `(agency_id, external_id)`, store the source URL and update `last_seen_at`. Only mark unseen rows withdrawn after successfully fetching and processing a complete feed. Live agency data, scheduled imports and database connectivity are future stages. The preview runs on the fictional fixtures without a database.
+Public reads go through the `get_catalogue` RPC. It returns available listings and permitted cover photos. Row-level security and grants prevent anonymous or signed-in visitors from reading the underlying tables or writing catalogue data. Approximate coordinates are snapped to a coarse grid. Use an area reference point for approximate imports and keep private coordinates out of the catalogue.
+
+The RPC supports UUID cursor pagination up to 500 rows per call. Pass `p_bbox` as `[west, south, east, north]`, `p_polygon` as a WGS 84 GeoJSON Polygon, or both for their intersection. Its PostGIS spatial index supports selective areas. Additional indexes support property-to-listing lookup, price, price per m², internal area, locality and specifications, first-listed dates, and price history. The privileged `find_listing_duplicate_candidates` RPC flags nearby exact points from different agencies with similar area, price and specifications. Review candidates before assigning a shared property UUID.
+
+A future importer can resolve the property UUID, upsert using `(agency_id, external_id)`, and record successful checks in `last_verified_at`. Change availability status to retain a listing and its history when it goes off market. The website currently pages through available listings from Supabase and filters the loaded results in the browser. At live-catalogue scale, connect those filters and map views directly to bounded server queries.
+
+Run these checks only against a local seeded development database. The second check inserts 100,000 temporary listings, verifies deep pagination and spatial-index use, then rolls back.
+
+```bash
+docker exec -i supabase_db_ghar-malta psql -U postgres -d postgres < supabase/tests/catalogue.sql
+docker exec -i supabase_db_ghar-malta psql -U postgres -d postgres < supabase/tests/catalogue-scale.sql
+```
 
 ## GitHub and Vercel
 
-This project is committed locally on `main`. To connect it to GitHub:
-
-1. Sign in to GitHub and choose **New repository**. Set it to **Private** and leave the README, licence and .gitignore options unchecked.
-2. Copy the new repository’s HTTPS URL from its setup page.
-3. Run these commands from the project folder with that URL:
-
-```bash
-git remote add origin https://github.com/YOUR-USERNAME/ghar-malta.git
-git push -u origin main
-```
-
-For a future Vercel deployment, import the GitHub repository as a new project with the **Next.js** preset and Node.js 22.x or newer. Keep the project root and default build settings. The demo build requires no environment variables. Check the hosting and map provider terms for the intended use before deploying.
+The source is on [GitHub](https://github.com/Prophetxvi1000/Chatgpt-Property-website) on the `main` branch. For Vercel, import the repository with the **Next.js** preset and use Node.js 22.x or newer. In the project’s **Environment Variables**, add `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` for the deployment environments you intend to use. Check the hosting and map-provider terms for your intended use before deploying.

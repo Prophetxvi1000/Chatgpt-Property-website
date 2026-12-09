@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { getListings, type Listing } from "../lib/listings";
+import type { Listing } from "../lib/listings";
+import { demoId, getListings } from "./catalogue-fixture";
 import { insidePolygon, validPolygon, type MapView } from "../lib/geography";
 import type { Coordinates } from "../lib/listings";
 import { defaultFilters, searchListings } from "../lib/property-search";
@@ -97,7 +98,7 @@ test("multiple localities include and exclude, with type and price filters combi
   await panel.getByRole("button", { name: "Close filters" }).click();
   await page.getByLabel("Property type", { exact: true }).selectOption("Farmhouse");
   await page.getByLabel("Island", { exact: true }).selectOption("Gozo");
-  await expectResults(page, listings.filter(({ id }) => id === "demo-004"));
+  await expectResults(page, listings.filter(({ id }) => id === demoId(4)));
   await page.getByRole("button", { name: "Clear filters", exact: true }).click();
   const exclusion = await openFilters(page);
   for (const locality of ["Sliema", "Valletta"]) await exclusion.getByRole("combobox", { name: "Exclude localities", exact: true }).selectOption(locality);
@@ -134,7 +135,7 @@ test("visible map search follows the camera and can be turned off", async ({ pag
   await expect(cards).toHaveCount(50);
   await page.getByRole("button", { name: "Show Courtyard Farmhouse in Għarb on the map" }).click();
   await expect.poll(() => cards.count()).toBeLessThan(16);
-  await expect(page.locator("#demo-004")).toBeVisible();
+  await expect(page.locator(`#${demoId(4)}`)).toBeVisible();
   const inView = await cards.evaluateAll((items) => items.map((item) => item.id).sort());
   expect(inView.length).toBeGreaterThan(0);
   await expectMapResults(page, inView);
