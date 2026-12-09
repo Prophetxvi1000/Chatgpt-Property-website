@@ -7,7 +7,10 @@ import {
   ArrowDownWideNarrow, ArrowUpRight, Bath, BedDouble, Building2, ChevronDown, Compass,
   FlaskConical, Heart, List, Map as MapIcon, MapPin, Maximize, Search, X,
 } from "lucide-react";
-import { formatPrice, propertyTypes, type Listing } from "@/lib/listings";
+import { formatFloor, formatPrice, pricePerM2, propertyTypes, type Coordinates, type Listing } from "@/lib/listings";
+import { activeFilterCount, defaultFilters, readSavedSearch, searchListings, searchStorageKey, sortOptions, type FilterOptions, type SearchFilters } from "@/lib/property-search";
+import type { MapView } from "@/lib/geography";
+import { SearchFiltersPanel } from "./search-filters";
 
 const PropertyMap = dynamic(() => import("./property-map"), {
   ssr: false,
@@ -57,18 +60,14 @@ function ListingCard({ listing, selected, saved, choose, toggleSaved, openDetail
   );
 }
 
-function normalize(value: string) {
-  return value.toLocaleLowerCase("en-MT").normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/ħ/g, "h").replace(/’/g, "'");
-}
-
-export function Explorer({ listings }: { listings: Listing[] }) {
-  const [query, setQuery] = useState("");
-  const [island, setIsland] = useState("");
-  const [type, setType] = useState("");
-  const [budget, setBudget] = useState("");
-  const [sort, setSort] = useState("featured");
+export function Explorer({ listings, options }: { listings: Listing[]; options: FilterOptions }) {
+  const [filters, setFilters] = useState<SearchFilters>(defaultFilters);
+  const [mapView, setMapView] = useState<MapView | null>(null);
+  const [draft, setDraft] = useState<Coordinates[] | null>(null);
+  const [savedSearch, setSavedSearch] = useState<ReturnType<typeof readSavedSearch>>(null);
+  const [saveStatus, setSaveStatus] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [focusRequest, setFocusRequest] = useState<{ listing: Listing } | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{ listing: Listing } | Pick<MapView, "center" | "zoom"> | null>(null);
   const [saved, setSaved] = useState<string[]>([]);
   const [view, setView] = useState<"explore" | "saved">("explore");
   const [mobileView, setMobileView] = useState<"list" | "map">("list");
@@ -78,6 +77,7 @@ export function Explorer({ listings }: { listings: Listing[] }) {
 
   useEffect(() => {
     queueMicrotask(() => {
+      try { setSavedSearch(readSavedSearch(localStorage.getItem(searchStorageKey))); } catch {}
       try {
         const value: unknown = JSON.parse(localStorage.getItem(savedKey) ?? "[]");
         if (Array.isArray(value)) setSaved(listings.map(({ id }) => id).filter((id) => value.includes(id)));
@@ -93,28 +93,46 @@ export function Explorer({ listings }: { listings: Listing[] }) {
     try { localStorage.setItem(savedKey, JSON.stringify(next)); } catch {}
   }
 
-  const visible = useMemo(() => {
-    const search = normalize(query.trim());
-    const results = listings.filter((listing) =>
-      (view === "explore" || saved.includes(listing.id)) &&
-      (!island || listing.island === island) &&
-      (!type || listing.type === type) &&
-      (!budget || listing.price <= Number(budget)) &&
-      (!search || normalize(`${listing.title} ${listing.locality} ${listing.island}`).includes(search)),
-    );
-    if (sort === "low") results.sort((a, b) => a.price - b.price);
-    if (sort === "high") results.sort((a, b) => b.price - a.price);
-    return results;
-  }, [listings, query, island, type, budget, sort, view, saved]);
-
+  const available = useMemo(() => view === "explore" ? listings : listings.filter(({ id }) => saved.includes(id)), [listings, view, saved]);
+  const extent = filters.withinView ? mapView : null;
+  const visible = useMemo(() => searchListings(available, filters, extent), [available, filters, extent]);
   const selected = visible.some(({ id }) => id === selectedId) ? selectedId : null;
-  const filtered = Boolean(query || island || type || budget);
+  const count = activeFilterCount(filters);
+  const filtered = count > 0;
+  const priceOptions = filters.maxPrice && !budgets.includes(Number(filters.maxPrice))
+    ? [...budgets, Number(filters.maxPrice)].sort((a, b) => a - b) : budgets;
+
+  function changeFilter<K extends keyof SearchFilters>(key: K, value: SearchFilters[K]) {
+    setFilters((previous) => ({ ...previous, [key]: value }));
+    setSaveStatus("");
+  }
 
   function clearFilters() {
-    setQuery("");
-    setIsland("");
-    setType("");
-    setBudget("");
+    setFilters(defaultFilters);
+    setDraft(null);
+    setSaveStatus("");
+  }
+
+  function saveSearch() {
+    const camera = mapView && (filters.withinView || filters.polygon.length > 0)
+      ? { center: mapView.center, zoom: mapView.zoom } : null;
+    const search = { filters, camera };
+    try {
+      localStorage.setItem(searchStorageKey, JSON.stringify(search));
+      setSavedSearch(search);
+      setSaveStatus("Search saved in this browser.");
+    } catch {
+      setSaveStatus("This browser could not save your search.");
+    }
+  }
+
+  function loadSearch() {
+    if (!savedSearch) return;
+    setFilters(savedSearch.filters);
+    setDraft(null);
+    setView("explore");
+    if (savedSearch.camera) setFocusRequest({ ...savedSearch.camera });
+    setSaveStatus("Saved search loaded.");
   }
 
   const selectFromMap = useCallback((id: string) => {
@@ -171,13 +189,16 @@ export function Explorer({ listings }: { listings: Listing[] }) {
         <div className="filter-bar" role="search" aria-label="Filter property listings">
           <div className="search-field">
             <Search size={20} aria-hidden="true" />
-            <input type="search" aria-label="Search localities or properties" placeholder="Search localities or properties" value={query} onChange={(event) => setQuery(event.target.value)} />
-            {query && <button type="button" onClick={() => setQuery("")} aria-label="Clear search"><X size={15} /></button>}
+            <input type="search" aria-label="Search localities or properties" placeholder="Search localities or properties" value={filters.query} onChange={(event) => changeFilter("query", event.target.value)} />
+            {filters.query && <button type="button" onClick={() => changeFilter("query", "")} aria-label="Clear search"><X size={15} /></button>}
           </div>
-          <label className="select-field"><MapPin size={17} aria-hidden="true" /><select aria-label="Island" value={island} onChange={(event) => setIsland(event.target.value)}><option value="">All islands</option><option>Malta</option><option>Gozo</option></select><ChevronDown size={15} aria-hidden="true" /></label>
-          <label className="select-field type-field"><Building2 size={17} aria-hidden="true" /><select aria-label="Property type" value={type} onChange={(event) => setType(event.target.value)}><option value="">Property type</option>{propertyTypes.map((option) => <option key={option}>{option}</option>)}</select><ChevronDown size={15} aria-hidden="true" /></label>
-          <label className="select-field budget-field"><span className="euro-icon" aria-hidden="true">€</span><select aria-label="Maximum price" value={budget} onChange={(event) => setBudget(event.target.value)}><option value="">Any price</option>{budgets.map((option) => <option value={option} key={option}>Up to {formatPrice(option)}</option>)}</select><ChevronDown size={15} aria-hidden="true" /></label>
-          {filtered && <button type="button" className="clear-button" onClick={clearFilters}>Clear filters</button>}
+          <label className="select-field"><MapPin size={17} aria-hidden="true" /><select aria-label="Island" value={filters.island} onChange={(event) => changeFilter("island", event.target.value)}><option value="">All islands</option><option>Malta</option><option>Gozo</option></select><ChevronDown size={15} aria-hidden="true" /></label>
+          <label className="select-field type-field"><Building2 size={17} aria-hidden="true" /><select aria-label="Property type" value={filters.type} onChange={(event) => changeFilter("type", event.target.value)}><option value="">Property type</option>{propertyTypes.map((option) => <option key={option}>{option}</option>)}</select><ChevronDown size={15} aria-hidden="true" /></label>
+          <label className="select-field budget-field"><span className="euro-icon" aria-hidden="true">€</span><select aria-label="Maximum price" value={filters.maxPrice} onChange={(event) => changeFilter("maxPrice", event.target.value)}><option value="">Any price</option>{priceOptions.map((option) => <option value={option} key={option}>Up to {formatPrice(option)}</option>)}</select><ChevronDown size={15} aria-hidden="true" /></label>
+          <SearchFiltersPanel filters={filters} options={options} count={count} resultCount={visible.length}
+            onChange={changeFilter} onReset={clearFilters} onSave={saveSearch} onLoad={loadSearch}
+            savedSearch={savedSearch !== null} status={saveStatus} />
+          {(filtered || filters.sort !== "featured") && <button type="button" className="clear-button" onClick={clearFilters}>Clear filters</button>}
         </div>
 
         <div className="mobile-switch" aria-label="Results view">
@@ -186,14 +207,16 @@ export function Explorer({ listings }: { listings: Listing[] }) {
         </div>
 
         <div className="split-view" data-mobile-view={mobileView}>
-          <div className="map-column"><PropertyMap listings={visible} selected={selected} onSelect={selectFromMap} focusRequest={focusRequest} /></div>
+          <div className="map-column"><PropertyMap listings={visible} selected={selected} onSelect={selectFromMap} focusRequest={focusRequest}
+            onMapView={setMapView} withinView={filters.withinView} onWithinView={() => changeFilter("withinView", !filters.withinView)}
+            polygon={filters.polygon} onPolygon={(polygon) => changeFilter("polygon", polygon)} draft={draft} onDraft={setDraft} /></div>
           <section className="results" aria-labelledby="result-title">
             <div className="results-header">
               <div>
                 <h2 id="result-title">{view === "saved" ? "Saved properties" : "Explore properties"}</h2>
-                <p aria-live="polite">{visible.length} {visible.length === 1 ? "property" : "properties"} <span className="result-dot">·</span> {island || "Malta & Gozo"}</p>
+                <p aria-live="polite">{visible.length} {visible.length === 1 ? "property" : "properties"} <span className="result-dot">·</span> {filters.island || "Malta & Gozo"}</p>
               </div>
-              <label className="sort-field"><ArrowDownWideNarrow size={16} aria-hidden="true" /><select aria-label="Sort properties" value={sort} onChange={(event) => setSort(event.target.value)}><option value="featured">Featured</option><option value="low">Price low to high</option><option value="high">Price high to low</option></select><ChevronDown size={14} aria-hidden="true" /></label>
+              <label className="sort-field"><ArrowDownWideNarrow size={16} aria-hidden="true" /><select aria-label="Sort properties" value={filters.sort} onChange={(event) => changeFilter("sort", event.target.value)}>{sortOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><ChevronDown size={14} aria-hidden="true" /></label>
             </div>
             {visible.length > 0 ? (
               <div className="cards-grid">
@@ -223,6 +246,17 @@ export function Explorer({ listings }: { listings: Listing[] }) {
             <h2 id="details-title">{details.title}</h2>
             <p className="card-location"><MapPin size={15} aria-hidden="true" /> {details.locality}, {details.island}</p>
             <Specs listing={details} />
+            <dl className="listing-facts">
+              <div><dt>External area</dt><dd>{details.externalAreaM2 === null ? "Unknown" : `${details.externalAreaM2} m²`}</dd></div>
+              <div><dt>Price per internal m²</dt><dd>{formatPrice(pricePerM2(details))}</dd></div>
+              <div><dt>Condition</dt><dd>{details.condition ?? "Unknown"}</dd></div>
+              <div><dt>Floor level</dt><dd>{details.floorLevel === null ? "Unknown" : formatFloor(details.floorLevel)}</dd></div>
+              <div><dt>Garage</dt><dd>{details.hasGarage === null ? "Unknown" : details.hasGarage ? "Yes" : "No"}</dd></div>
+              <div><dt>Lift</dt><dd>{details.hasLift === null ? "Unknown" : details.hasLift ? "Yes" : "No"}</dd></div>
+              <div><dt>Tenure</dt><dd>{details.tenure ?? "Unknown"}</dd></div>
+              <div><dt>Date listed</dt><dd>{details.listedOn ? new Intl.DateTimeFormat("en-MT", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(details.listedOn)) : "Unknown"}</dd></div>
+              <div><dt>Agency</dt><dd>{details.agency ?? "Unknown"}</dd></div>
+            </dl>
             <p className="dialog-note">This {details.type.toLowerCase()} is fictional. Its photo and position are illustrative.</p>
             <button type="button" className="primary-button" onClick={() => { selectFromCard(details); dialog.current?.close(); }}><MapPin size={17} /> Show on map</button>
           </div>

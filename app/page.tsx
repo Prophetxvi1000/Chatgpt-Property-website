@@ -1,6 +1,8 @@
 import { Explorer } from "@/components/explorer";
 import { getListings } from "@/lib/listings";
+import { getFilterOptions } from "@/lib/property-search";
 
 export default async function Home() {
-  return <Explorer listings={await getListings()} />;
+  const listings = await getListings();
+  return <Explorer listings={listings} options={getFilterOptions(listings)} />;
 }

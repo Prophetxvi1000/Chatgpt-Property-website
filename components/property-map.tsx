@@ -3,8 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import { type Map as MapInstance, type LngLatBoundsLike } from "maplibre-gl";
-import { LocateFixed, Minus, Plus } from "lucide-react";
-import { formatPrice, markerPrice, type Listing } from "@/lib/listings";
+import { LocateFixed, Minus, Pentagon, Plus, Scan, X } from "lucide-react";
+import { formatPrice, markerPrice, type Coordinates, type Listing } from "@/lib/listings";
+import { validPolygon, type MapView } from "@/lib/geography";
+import { useMapSearchArea } from "./map-search-area";
 
 const islandBounds: LngLatBoundsLike = [[14.173, 35.806], [14.583, 36.090]];
 const tileOrigin = "https://tiles.openfreemap.org";
@@ -13,19 +15,32 @@ interface Props {
   listings: Listing[];
   selected: string | null;
   onSelect: (id: string) => void;
-  focusRequest: { listing: Listing } | null;
+  focusRequest: { listing: Listing } | Pick<MapView, "center" | "zoom"> | null;
+  onMapView: (view: MapView) => void;
+  withinView: boolean;
+  onWithinView: () => void;
+  polygon: Coordinates[];
+  onPolygon: (polygon: Coordinates[]) => void;
+  draft: Coordinates[] | null;
+  onDraft: (draft: Coordinates[] | null) => void;
 }
 
 function fitIslands(map: MapInstance, duration = 0) {
   map.fitBounds(islandBounds, { padding: { left: 37, right: 37, top: 45, bottom: 30 }, duration });
 }
 
-export default function PropertyMap({ listings, selected, onSelect, focusRequest }: Props) {
+export default function PropertyMap({
+  listings, selected, onSelect, focusRequest, onMapView, withinView, onWithinView,
+  polygon, onPolygon, draft, onDraft,
+}: Props) {
   const container = useRef<HTMLDivElement>(null);
   const focusSeen = useRef<Props["focusRequest"]>(null);
   const [map, setMap] = useState<MapInstance | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [tileError, setTileError] = useState(false);
+  const drawing = draft !== null;
+  const canFinish = draft !== null && validPolygon(draft);
+  useMapSearchArea(map, polygon, draft, onDraft);
 
   useEffect(() => {
     if (!container.current) return;
@@ -84,12 +99,31 @@ export default function PropertyMap({ listings, selected, onSelect, focusRequest
   useEffect(() => {
     if (!map || !focusRequest || focusSeen.current === focusRequest) return;
     focusSeen.current = focusRequest;
-    map.easeTo({
-      center: focusRequest.listing.coordinates,
-      zoom: Math.max(map.getZoom(), 11.7),
-      duration: 450,
-    });
+    if ("listing" in focusRequest) {
+      map.easeTo({
+        center: focusRequest.listing.coordinates,
+        zoom: Math.max(map.getZoom(), 11.7),
+        duration: 450,
+      });
+    } else {
+      map.jumpTo(focusRequest);
+    }
   }, [map, focusRequest]);
+
+  useEffect(() => {
+    if (!map) return;
+    const reportView = () => {
+      const bounds = map.getBounds();
+      onMapView({
+        bounds: [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()],
+        center: map.getCenter().toArray(),
+        zoom: map.getZoom(),
+      });
+    };
+    reportView();
+    map.on("moveend", reportView);
+    return () => { map.off("moveend", reportView); };
+  }, [map, onMapView]);
 
   useEffect(() => {
     if (!map) return;
@@ -120,6 +154,8 @@ export default function PropertyMap({ listings, selected, onSelect, focusRequest
         el.type = "button";
         el.className = `price-marker${first.id === selected ? " is-selected" : ""}`;
         el.dataset.markerKey = first.id;
+        el.dataset.listingIds = items.map((item) => item.id).join(" ");
+        el.disabled = drawing;
         el.dataset.propertyMarker = isGroup ? "group" : first.id;
         el.setAttribute("aria-label", isGroup
           ? `${items.length} properties from ${formatPrice(price)} near ${first.locality}. Zoom in.`
@@ -155,14 +191,34 @@ export default function PropertyMap({ listings, selected, onSelect, focusRequest
       map.off("resize", redraw);
       markers.forEach((marker) => marker.remove());
     };
-  }, [map, listings, onSelect, selected]);
+  }, [map, listings, onSelect, selected, drawing]);
 
   return (
-    <section className="map-panel" aria-label="Interactive property map">
+    <section className="map-panel" aria-label="Interactive property map" data-drawing={drawing}>
       <div className="map-canvas" ref={container} data-testid="map-canvas" />
       {unavailable ? <p className="map-message" role="status">The map requires WebGL. You can still browse all listings.</p> : (
         <>
           <div className="map-caption"><span className="map-caption-dot" /> Malta &amp; Gozo</div>
+          <div className="map-search-tools">
+            <button type="button" className="map-search-button" disabled={!map} aria-pressed={withinView} onClick={onWithinView}>
+              <Scan size={16} aria-hidden="true" /> Search visible map
+            </button>
+            {draft === null && <button type="button" className="map-search-button" disabled={!map} onClick={() => onDraft([])}>
+              <Pentagon size={16} aria-hidden="true" /> {polygon.length ? "Redraw area" : "Draw area"}
+            </button>}
+            {!drawing && polygon.length > 0 && <button type="button" className="map-search-button" onClick={() => onPolygon([])}>
+              <X size={15} aria-hidden="true" /> Clear area
+            </button>}
+          </div>
+          {draft !== null && <div className="map-draw-panel">
+            <p>Click or tap the map to add points. Use Enter to add a point at the map centre.</p>
+            <p role="status">{draft.length} {draft.length === 1 ? "point" : "points"}{draft.length >= 3 && !canFinish ? " · Use a shape without crossing edges." : ""}</p>
+            <div className="map-draw-actions">
+              <button type="button" className="secondary-button" onClick={() => onDraft(null)}>Cancel</button>
+              <button type="button" className="secondary-button" disabled={draft.length === 0} onClick={() => onDraft(draft.slice(0, -1))}>Undo point</button>
+              <button type="button" className="primary-button" disabled={!canFinish} onClick={() => { onPolygon(draft); onDraft(null); }}>Search this area</button>
+            </div>
+          </div>}
           {tileError && <p className="map-message" role="status">Basemap tiles are temporarily unavailable.</p>}
           <div className="map-tools">
             <div className="zoom-tools">

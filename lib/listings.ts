@@ -1,5 +1,10 @@
 export const propertyTypes = ["Apartment", "Townhouse", "Villa", "Farmhouse", "Penthouse", "Maisonette"] as const;
 export type PropertyType = typeof propertyTypes[number];
+export const propertyConditions = ["Finished", "Furnished", "Shell form", "On plan"] as const;
+export type PropertyCondition = typeof propertyConditions[number];
+export const tenures = ["Freehold", "Ground rent"] as const;
+export type Tenure = typeof tenures[number];
+export type Coordinates = [longitude: number, latitude: number];
 export type Island = "Malta" | "Gozo";
 
 export interface Listing {
@@ -12,7 +17,15 @@ export interface Listing {
   bedrooms: number;
   bathrooms: number;
   areaM2: number;
-  coordinates: [longitude: number, latitude: number];
+  externalAreaM2: number | null;
+  condition: PropertyCondition | null;
+  floorLevel: number | null;
+  hasGarage: boolean | null;
+  hasLift: boolean | null;
+  tenure: Tenure | null;
+  listedOn: string | null;
+  agency: string | null;
+  coordinates: Coordinates;
   photoUrl: string;
   fictional: boolean;
 }
@@ -43,6 +56,18 @@ const examples: Example[][] = [
   [["Garden Villa", "Villa", 780000, 4, 3, 240, 9]],
 ];
 
+const demoAgencies = ["Demo Agency – Harbour", "Demo Agency – Limestone", "Demo Agency – Islands", "Demo Agency – Coast"];
+
+export function pricePerM2(listing: Listing) {
+  return Math.round(listing.price / listing.areaM2);
+}
+
+export function formatFloor(level: number) {
+  if (level === 0) return "Ground floor";
+  if (level < 0) return `Basement ${Math.abs(level)}`;
+  return `Floor ${level}`;
+}
+
 const fictionalListings: Listing[] = Array.from({ length: 50 }, (_, index) => {
   const [locality, island, longitude, latitude] = localities[index % localities.length];
   const sample = examples.flat()[index % 9];
@@ -59,6 +84,14 @@ const fictionalListings: Listing[] = Array.from({ length: 50 }, (_, index) => {
     bedrooms,
     bathrooms,
     areaM2: area + (index < 9 ? 0 : index % 17 - 8),
+    externalAreaM2: index % 8 === 0 ? 0 : (index * 7) % 80 + 4,
+    condition: propertyConditions[index % propertyConditions.length],
+    floorLevel: index % 12 === 11 ? -1 : index % 6,
+    hasGarage: index % 3 === 0,
+    hasLift: index % 5 > 1,
+    tenure: index % 7 > 4 ? "Ground rent" : "Freehold",
+    listedOn: new Date(Date.UTC(2026, 11, 9 - (index * 17) % 65)).toISOString().slice(0, 10),
+    agency: demoAgencies[Math.floor(index / 3) % demoAgencies.length],
     coordinates: isSecondInLocality ? [longitude - 0.00055, latitude + 0.0004] : [longitude, latitude],
     photoUrl: `/images/home-${photo}.webp`,
     fictional: true,

@@ -28,9 +28,9 @@ test("filters, sorting, details and saved properties work together", async ({ pa
   await expect(cards).toHaveCount(2);
   await page.getByLabel("Property type").selectOption("Farmhouse");
   await expect(cards).toHaveCount(1);
-  await page.getByLabel("Maximum price").selectOption("300000");
+  await page.getByLabel("Maximum price", { exact: true }).selectOption("300000");
   await expect(page.getByText("No matching properties")).toBeVisible();
-  await page.getByLabel("Maximum price").selectOption("");
+  await page.getByLabel("Maximum price", { exact: true }).selectOption("");
   await cards.getByRole("button", { name: /view details/i }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
